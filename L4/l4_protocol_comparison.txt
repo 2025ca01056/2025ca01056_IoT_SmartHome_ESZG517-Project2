@@ -1,0 +1,279 @@
+ESZG517 — Lab Session L4
+Protocol Comparison: MQTT vs CoAP
+Post-Session Submission
+
+Student Name : PATEL DHRUV DAHYABHAI
+USN          : 2025CA01056
+Date         : 30-07-2026
+
+Instructions:
+-------------
+Answer all 10 questions below based on what you observed during the session.
+Write your answers directly in this file under each question.
+Submit this file along with your other L4 deliverables on GitHub.
+
+Your answers should be your own — do not copy from the internet.
+Base your answers on your actual observations from running the code today.
+
+==============================================================================
+
+Q1. What transport protocol does MQTT use? What transport protocol does CoAP
+    use? What is the fundamental difference between the two?
+
+    Answer:MQTT uses TCP (Transmission Control Protocol) as its underlying transport protocol. TCP is connectionoriented,
+meaning it establishes a persistent bidirectional session between client and server before any
+data exchange occurs. TCP guarantees ordered delivery of packets, provides automatic retransmission of
+lost packets, implements flow control to prevent overwhelming the receiver, and handles congestion
+control to adapt to network conditions. These features make TCP highly reliable but introduce
+connection setup overhead and higher memory footprint.
+CoAP uses UDP (User Datagram Protocol) as its transport protocol. UDP is connectionless, meaning each
+datagram is sent independently without establishing a session. UDP has minimal header overhead (8
+bytes versus TCP's 20–60 bytes), no connection setup delay, and no built-in reliability, ordering, or
+congestion control mechanisms. CoAP adds its own lightweight reliability layer on top of UDP through
+confirmable (CON) and non-confirmable (NON) message types, but the fundamental transport remains
+stateless and lightweight.
+The fundamental difference is reliability versus efficiency. TCP trades latency and overhead for
+guaranteed, ordered, in-order delivery, making it ideal for scenarios where data loss is unacceptable.
+UDP prioritises speed and minimal resource consumption, making it ideal for constrained IoT devices
+with limited memory, battery power, and processing capability. In our smart home lab, MQTT over TCP
+ensured no sensor readings were lost during cloud transmission, while CoAP over UDP provided submillisecond
+response times for local light control.
+
+
+
+
+==============================================================================
+
+Q2. In today's session, MQTT used a publish/subscribe model and CoAP used a
+    request/response model. Explain the difference between these two models
+    in your own words using the smart home scenario as an example.
+
+    Answer:
+
+In the publish/subscribe model demonstrated with MQTT, the IoT Lab Emulator acts as a publisher that
+sends sensor data to a central MQTT broker under specific topic hierarchies such as
+smarthome/2025CA01056/living_room/pir/motion. The broker decouples publishers from subscribers —
+the emulator does not know or care who consumes the data. Multiple subscribers, including the Node-
+RED dashboard and MQTT Explorer, independently register their interest in these topics with the broker.
+Whenever new data arrives, the broker forwards it to all matching subscribers automatically. This oneto-
+many distribution pattern is highly scalable because adding a new consumer (such as a mobile app or
+logging service) requires no changes to the publisher code.
+In the request/response model demonstrated with CoAP, there is no central broker. The CoAP client (our
+Python script) directly addresses the CoAP server resource using a URI such as
+coap://localhost/smarthome/bedroom1. The client must explicitly send a GET request to read the
+current state or a PUT request to modify it. The server processes each request individually and returns a
+response directly to that specific client. This model is inherently one-to-one: if multiple clients need the
+same data, each must issue its own request. In the smart home context, this is analogous to a resident
+using a wall switch (client) to directly command a smart bulb (server) rather than broadcasting a
+message through a home automation hub.
+
+
+
+
+==============================================================================
+
+Q3. Report the CoAP GET latency values you measured during the session:
+
+    Min latency     : 0.43 ms
+    Max latency     : 1.24 ms
+    Average latency : 0.57 ms
+
+    Based on these numbers, is CoAP fast enough for real-time light control
+    in a smart home? Justify your answer in 2-3 sentences.
+
+    Answer:
+The CoAP client measured latency by recording the time before and after each GET request to the
+bedroom1 resource. Over 20 consecutive requests, the results were: Minimum 0.43 milliseconds,
+Maximum 1.24 milliseconds, and Average 0.57 milliseconds. These measurements were taken on the
+local loopback interface (127.0.0.1) with both client and server running on the same Windows laptop.
+Yes, CoAP is absolutely fast enough for real-time light control in a smart home. Human perception of
+instantaneous response typically requires delays below 100 milliseconds. Even when accounting for realworld
+factors such as Wi-Fi propagation delay (typically 1–5 ms on a local network), packet processing on
+a microcontroller-based gateway (5–20 ms), and potential network congestion, CoAP's loopback
+performance of sub-millisecond average latency provides more than two orders of magnitude of
+headroom. The UDP-based transport avoids TCP's three-way handshake and slow-start mechanisms,
+enabling the rapid request/response cycles essential for interactive user controls like light switches.
+
+
+
+==============================================================================
+
+Q4. In your L3 MQTT publisher, the light relay topic used retain=True.
+    CoAP does not have a retain flag. How does CoAP handle the same problem
+    of "what is the current state of the light?"
+
+    Answer:
+
+MQTT solves the 'what is the current state?' problem through the retain flag. When the L3 MQTT
+publisher publishes to smarthome/2025CA01056/living_room/relay/light_state with retain=True, the
+broker stores this message permanently. Any new subscriber connecting to this topic immediately
+receives the retained message, ensuring it knows the current light state even if no new publish has
+occurred since it connected. This is essential for dashboard initialisation and mobile app state
+synchronisation.
+CoAP has no native retain flag because it is a stateless request/response protocol without a central
+broker. Instead, CoAP handles this problem through two mechanisms. First, any client can issue a GET
+request to the resource URI at any time to fetch the current representation directly from the server. The
+server maintains the resource state in memory (as shown in our l4_coap_server.py where the state
+dictionary persists across requests), and the GET response always returns the latest values. Second, CoAP
+supports the Observe option (RFC 7641), which allows a client to register interest in a resource. The
+server then pushes subsequent state changes to the client as they occur, functionally equivalent to an
+MQTT subscription but implemented as server-initiated notifications rather than broker-mediated
+pub/sub.
+
+
+==============================================================================
+
+Q5. MQTT uses TLS for security. CoAP uses DTLS. Why can't CoAP use TLS?
+    What is the key difference between TLS and DTLS?
+
+    Answer:
+CoAP cannot use TLS because TLS is architecturally bound to TCP. The TLS handshake protocol requires a
+reliable, ordered byte stream to perform its multi-step negotiation: ClientHello, ServerHello, certificate
+exchange, key derivation, and Finished messages. If these messages arrive out of order or are lost, the
+handshake fails. UDP, being connectionless and unordered, cannot natively support this assumption.
+Therefore, running TLS directly over UDP is impossible without significant protocol redesign.
+Instead, CoAP uses DTLS (Datagram Transport Layer Security), which is specifically designed for UDP. The
+key difference between TLS and DTLS is that DTLS adds mechanisms to handle the unreliability of
+datagram transports. DTLS includes explicit sequence numbers in each record to detect reordering and
+duplication, implements a timeout and retransmission scheme for handshake messages, and adds replay
+protection using explicit epoch and sequence counters. While TLS assumes the transport handles
+reliability, DTLS must implement its own reliability layer for the handshake phase. Both protocols provide
+equivalent encryption strength (as demonstrated in our lab where TLSv1.3 with AES-256-GCM-SHA384
+was negotiated), but DTLS is optimised for constrained devices and lossy networks typical of IoT
+deployments.
+
+
+
+==============================================================================
+
+Q6. In today's session, the CoAP server and client both ran on your laptop
+    (localhost). In a real smart home, where would the CoAP server run?
+    Where would the CoAP client run? Give a specific example.
+
+    Answer:
+
+In a real smart home deployment, the CoAP server would run on an edge gateway or hub device
+physically located within the home. Suitable hardware includes a Raspberry Pi 4, an ESP32-based
+gateway, or a commercial home automation hub such as Samsung SmartThings or Home Assistant
+Yellow. This hub would connect to local IoT devices via protocols like Zigbee, Z-Wave, or Wi-Fi, and
+expose CoAP resource endpoints for each room or device. For example, the living room light might be
+accessible at coap://192.168.1.50/smarthome/living_room/light, where the hub translates CoAP PUT
+requests into Zigbee On/Off commands sent to the smart bulb.
+The CoAP client would run on user-facing control devices. Examples include: (1) a smartphone
+application that the resident uses to check and control lights remotely; (2) a wall-mounted touchscreen
+panel installed near the entrance; or (3) a voice assistant hub that translates voice commands into CoAP
+requests. For instance, when a resident says 'turn off bedroom light,' the voice assistant acts as a CoAP
+client, sends a PUT request to coap://home-hub.local/smarthome/bedroom1 with payload
+light_on=False, and the hub (server) actuates the physical relay connected to the bedroom light fixture.
+
+
+==============================================================================
+
+Q7. A student says: "CoAP is always better than MQTT because UDP is faster
+    than TCP." What is wrong with this argument? Give one scenario where
+    MQTT is clearly the better choice and explain why.
+
+    Answer:
+The argument is flawed because it conflates transport speed with overall system suitability. While UDP
+has lower per-packet overhead and avoids TCP's connection setup latency, its speed comes at the cost of
+reliability guarantees. UDP offers no built-in delivery confirmation, no packet ordering, no flow control,
+and no congestion control. In scenarios where data integrity and guaranteed delivery are paramount,
+UDP's speed advantage becomes irrelevant or even detrimental.
+MQTT is clearly the better choice for continuous telemetry streaming, such as publishing temperature
+and humidity readings to a cloud analytics platform every five seconds. In this scenario, TCP's reliability
+ensures that every sensor sample reaches the cloud broker. If a packet is lost, TCP automatically
+retransmits it. If the network is congested, TCP backs off to prevent collapse. These properties are critical
+for long-term anomaly detection and trend analysis, where missing even a single data point could
+corrupt the statistical model. The slight latency penalty of TCP (typically milliseconds) is completely
+irrelevant for non-interactive data logging where timeliness is measured in seconds or minutes, not
+milliseconds.
+
+
+
+==============================================================================
+
+Q8. In the CoAP server code, the render_get function returns
+    aiocoap.CONTENT and render_put returns aiocoap.CHANGED.
+    What do these response codes mean? What is the equivalent concept
+    in HTTP?
+
+    Answer:
+aiocoap.CONTENT corresponds to CoAP response code 2.05 Content. It indicates that the GET request
+was successfully processed and the response payload contains the current representation of the
+requested resource. In our lab, when the client sent GET /smarthome/bedroom1, the server returned
+aiocoap.CONTENT with a JSON payload containing the room name, light_on state, and last_motion
+timestamp. The HTTP equivalent is 200 OK, which similarly signifies successful request processing with a
+response body containing the requested resource.
+aiocoap.CHANGED corresponds to CoAP response code 2.04 Changed. It indicates that the PUT request
+was successfully processed and the resource state has been modified as requested. In our lab, when the
+client sent PUT /smarthome/bedroom1 with payload light_on=True, the server updated its internal state
+dictionary and returned aiocoap.CHANGED to confirm the mutation. The closest HTTP equivalent is 204
+No Content, which indicates successful processing without returning a response body. However, some
+implementations may also map this to 200 OK if the server chooses to return the updated resource
+representation in the response body.
+
+
+
+==============================================================================
+
+Q9. The CoAP client measured latency by recording time before and after
+    each GET request. This is called round-trip time (RTT).
+    List TWO factors that could increase RTT in a real deployment
+    (not running on localhost).
+
+    Answer:
+Factor 1 — Network Propagation and Transmission Delay: In the lab, both CoAP client and server ran on
+the same machine using the loopback interface (127.0.0.1), where packets never leave the network stack
+and propagation delay is effectively zero. In a real deployment, the client (e.g., a smartphone) and server
+(e.g., a home hub) communicate over Wi-Fi or Ethernet. Each hop introduces propagation delay
+proportional to physical distance and signal travel time. Wi-Fi adds medium access control delays,
+potential interference from neighbouring networks, and retransmissions at the link layer. If the client is
+remote (e.g., accessing the home over the internet), additional delays from ISP routing, NAT traversal,
+and geographic distance can add tens to hundreds of milliseconds.
+Factor 2 — Server Processing Load and Network Congestion: The lab server handled only a single client
+with trivial load. In a real smart home, the CoAP server may concurrently process requests from multiple
+family members' smartphones, automation rules, and sensor polling. Each request consumes CPU cycles
+for parsing, state lookup, and response serialisation. If the hub is a low-power device like a Raspberry Pi,
+high concurrency can cause queuing delays. Additionally, if the local network is congested with
+bandwidth-heavy traffic (4K video streaming, file downloads, video calls), CoAP datagrams may
+experience queuing delays at routers and switches, increasing jitter and average RTT.
+
+
+
+==============================================================================
+
+Q10. For the smart home system you designed in L3, which protocol would you
+     use for each of the following and why:
+
+     a) Publishing continuous temperature sensor readings to the cloud:
+        Protocol: MQTT.
+        Reason: Publishing continuous temperature readings to the cloud: Use MQTT. Temperature data is periodic,
+non-interactive telemetry that benefits from MQTT's publish/subscribe model, built-in QoS levels
+(ensuring at-least-once or exactly-once delivery), and persistent sessions. The broker can store messages
+for offline subscribers, and the lightweight topic hierarchy allows easy integration with cloud analytics
+platforms. TCP's reliability ensures no readings are lost, which is essential for accurate long-term climate
+monitoring and energy optimisation algorithms.
+
+     b) Turning a light relay ON or OFF from a mobile app:
+        Protocol: CoAP.
+        Reason: Light control is an interactive command
+where the user expects immediate visual feedback. CoAP's request/response model provides explicit
+confirmation: the app sends a PUT, the server returns CHANGED, and the app knows the command
+succeeded. The UDP transport minimises latency, and the stateless design means the mobile app can poll
+or observe the light state directly without needing a persistent TCP connection to a cloud broker. This is
+more efficient for occasional, latency-sensitive commands.
+
+     c) Detecting motion events in real time:
+        Protocol: MQTT.
+        Reason: Motion is an event-driven signal that multiple
+consumers may need simultaneously: the Node-RED dashboard must update its UI, a mobile push
+notification service must alert the homeowner, a security automation rule must trigger a camera
+recording, and a cloud logging service must archive the event. MQTT's pub/sub model naturally
+multicasts the single motion publish to all subscribers through the broker without the publisher needing
+to know who they are. CoAP's one-to-one request/response model would require the motion sensor to
+either maintain multiple client connections or force each consumer to poll frequently, which is inefficient
+and increases latency for secondary consumers.
+
+==============================================================================
+
+END OF SUBMISSION
